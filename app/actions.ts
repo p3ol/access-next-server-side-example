@@ -1,55 +1,47 @@
 'use server';
 
-import { createPublicKey } from 'node:crypto';
-import jwt, { type JwtPayload } from 'jsonwebtoken';
+import { articles } from '~/db';
+import {
+  type ReleaseClaims,
+  type ReleaseRefusal,
+  ReleaseError,
+  verifyReleaseSignature,
+} from '~/signature';
 
-export async function releaseArticle(id: number, releaseSignature?: string) {
-    try {
-      if (!releaseSignature) {
-        throw new Error('Missing event signature');
-      }
+export type ReleaseResult =
+  | { unlocked: true; content: string; claims: ReleaseClaims }
+  | { unlocked: false; reason: ReleaseRefusal | 'not_found' };
 
-      // You can also get the public key from your environment.
-      const jwksResponse = await fetch(
-        `${process.env.POOOL_API_URL}` +
-        `/api/v4/rest/access/signature/jwks?bundleId=${process.env.NEXT_PUBLIC_POOOL_ID}`,
-        {
-          headers: {
-            'Authorization': `Bearer ${process.env.POOOL_PAT}`,
-          },
-        },
-      );
-      const { keys } = await jwksResponse.json();
+/**
+ * Called by the browser on the Poool `release` event. The full content only
+ * leaves the server once the release signature has been verified.
+ */
+export async function releaseArticle (
+  articleId: number,
+  releaseSignature?: string,
+): Promise<ReleaseResult> {
+  const article = articles.find(a => a.id === articleId);
 
-      const publicKey = createPublicKey({ key: keys[0], format: 'jwk' });
+  if (!article) {
+    return { unlocked: false, reason: 'not_found' };
+  }
 
-      const { iss, aud } = jwt.verify(
-        releaseSignature,
-        publicKey,
-        { algorithms: ['RS512']},
-      ) as JwtPayload;
-      
-      if (iss !== 'poool' || aud !== process.env.NEXT_PUBLIC_POOOL_ID ) {
-        throw new Error('Issue with event signature');
-      }
-      
-    } catch (e) {
-      console.log(e);
-      return { error: 'Invalid release signature' };
+  try {
+    const claims = await verifyReleaseSignature(
+      releaseSignature,
+      String(article.id),
+    );
+
+    console.info('[release] unlocked', { article: article.id, claims });
+
+    return { unlocked: true, content: article.content, claims };
+  } catch (e) {
+    if (!(e instanceof ReleaseError)) {
+      throw e;
     }
 
-  const base = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
+    console.warn('[release] refused', { article: article.id, reason: e.reason });
 
-  const response = await fetch(`${base}/api/articles/${id}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${process.env.PRIVATE_KEY}`,
-    },
-    body: JSON.stringify({ action: 'release' }),
-  });
-
-  const data = await response.json();
-
-  return data;
+    return { unlocked: false, reason: e.reason };
+  }
 }
