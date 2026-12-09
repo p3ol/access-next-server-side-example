@@ -21,7 +21,8 @@ more information.
    this paywall display and this `itemId`.
 3. On release, Poool signs the release from that token and the `release`
    event carries the signature. No signature is issued for a forced widget, a
-   widget that cannot release, a missing `itemId` or a reused token.
+   widget that cannot release, a missing `itemId`, an expired token or a token
+   issued to another reader.
 4. The server action ([app/signature.ts](app/signature.ts)) checks the
    signature before returning the content:
    - RS512 signature, with the public key matching its `kid` in the Poool
@@ -59,6 +60,15 @@ The article page has shortcuts to show each case:
 
 ## Run
 
-- Node >= 18
-- Copy `.env.example` to `.env` and fill it in
-- `yarn install && yarn dev`
+Requirements: Node >= 22.15 and Yarn.
+
+1. In the Poool dashboard, enable the release signature on your app.
+2. Copy `.env.example` to `.env` and set `NEXT_PUBLIC_POOOL_ID` to your app id.
+3. Pick how the server gets the public key used to verify signatures:
+   - **JWKS (recommended)**: create an API token in the dashboard with the
+     `api.access` scope (read), then set `POOOL_API_URL` and `POOOL_PAT`.
+     Keys are fetched from the Poool API and picked by the `kid` of each
+     signature, so key rotation needs no change here.
+   - **Hardcoded key**: set `POOOL_PUBLIC_KEY` to the app public key (base64
+     DER, without PEM header/footer). It takes precedence over the JWKS.
+4. `yarn install && yarn dev`, then open <http://localhost:3000>.
