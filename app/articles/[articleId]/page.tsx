@@ -1,28 +1,39 @@
-import type { ArticleItem } from '~/types';
-import ArticleBody from './ArticleBody';
+import { notFound } from 'next/navigation';
+
+import { articles } from '~/db';
+import ArticleBody, { type ArticleBodyProps } from './ArticleBody';
+import DemoControls from './DemoControls';
 
 export interface ArticleProps {
-  params: {
-    articleId: string;
-  };
+  params: Promise<{ articleId: string }>;
+  searchParams: Promise<{ forceWidget?: string; itemId?: string }>;
 }
 
-const Article = async ({
-  params,
-}: ArticleProps) => {
+const Article = async ({ params, searchParams }: ArticleProps) => {
   const { articleId } = await params;
-  const article: ArticleItem = await fetch(
-    `http://localhost:3000/api/articles/${articleId}`
-  ).then((res) => res.json());
+  const { forceWidget, itemId } = await searchParams;
+  const article = articles.find(a => a.id === Number(articleId));
+
+  if (!article) {
+    notFound();
+  }
+
+  // The full content stays on the server until the release is verified
+  const { content: _content, ...preview } = article;
 
   return (
-    <div className="flex flex-col items-center">
-      <div className="w-1/2">
-        <h1 className="text-5xl font-bold my-10 text-center">
-          { article?.title }
+    <div className="flex flex-col items-center px-4">
+      <div className="w-full max-w-3xl">
+        <DemoControls articleId={article.id} />
+        <h1 className="text-4xl font-bold my-10 text-center">
+          { article.title }
         </h1>
-        <p className="mb-10" >{ article?.header }</p>
-        <ArticleBody _article={article} />
+        <p className="mb-10">{ article.header }</p>
+        <ArticleBody
+          article={preview}
+          forceWidget={forceWidget as ArticleBodyProps['forceWidget']}
+          withItemId={itemId !== 'none'}
+        />
       </div>
     </div>
   );

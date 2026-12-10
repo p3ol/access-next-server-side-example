@@ -1,49 +1,79 @@
 'use client';
 
-import { useState } from 'react';
-import { AccessContext, Paywall, Pixel } from '@poool/react-access';
+import { type ComponentProps, useState } from 'react';
+import {
+  type AccessReleaseEvent,
+  AccessContext,
+  AuditContext,
+  Paywall,
+  Pixel,
+} from '@poool/react-access';
 
-import type { ArticleItem } from '~/types';
-import { releaseArticle } from '~/actions';
+import type { ArticlePreview } from '~/types';
+import { type ReleaseResult, releaseArticle } from '~/actions';
+import SignaturePanel, { type ReleaseState } from './SignaturePanel';
+
+type AccessConfig = NonNullable<ComponentProps<typeof AccessContext>['config']>;
 
 export interface ArticleBodyProps {
-  _article: ArticleItem;
+  article: ArticlePreview;
+  forceWidget?: AccessConfig['force_widget'];
+  withItemId?: boolean;
 }
 
-const ArticleBody = ({ _article }: ArticleBodyProps) => {
-  const [article, setArticle] = useState(_article);
+const ArticleBody = ({
+  article,
+  forceWidget,
+  withItemId = true,
+}: ArticleBodyProps) => {
+  const [release, setRelease] = useState<ReleaseState>({ status: 'locked' });
 
-  const onRelease = async (): Promise<void> => {
-    try {
-      const releasedArticle = await releaseArticle(article.id);
+  const config = {
+    cookies_enabled: true,
+    cookies_domain: 'localhost',
+    debug: true,
+    // Required when release signature is enabled: the signature is bound
+    // to this item id, and checked again on our server
+    ...withItemId && { itemId: String(article.id) },
+    // A forced widget never gets a release signature
+    ...forceWidget && { force_widget: forceWidget },
+  };
 
-      if (releasedArticle) {
-        setArticle(releasedArticle);
-      } else {
-        console.error('Failed to release article');
-      }
-    } catch (error) {
-      console.error('Error');
-    }
+  const onRelease = async (e: AccessReleaseEvent) => {
+    setRelease({ status: 'verifying', widget: e.widget });
+
+    const result: ReleaseResult = await releaseArticle(
+      article.id,
+      e.releaseSignature,
+    );
+
+    setRelease(result.unlocked
+      ? { status: 'unlocked', claims: result.claims, content: result.content }
+      : { status: 'refused', reason: result.reason });
   };
 
   return (
-    <AccessContext
+    <AuditContext
       appId={process.env.NEXT_PUBLIC_POOOL_ID as string}
-      config={{ cookies_enabled: true, force_widget: 'gift' }}
-      withAudit={true}
+      config={config}
+      scriptUrl={process.env.NEXT_PUBLIC_POOOL_AUDIT_URL ||
+        'https://assets.poool.fr/audit.min.js'}
     >
-      <p>{ article.content || article.preview }</p>
-      <Paywall
-        id="paywall"
-        events={{
-          outdatedBrowser: () => {},
-          release: onRelease,
-        }}
-      />
+      <AccessContext
+        appId={process.env.NEXT_PUBLIC_POOOL_ID as string}
+        config={config}
+        scriptUrl={process.env.NEXT_PUBLIC_POOOL_URL ||
+          'https://assets.poool.fr/access.js'}
+      >
+        <p>
+          { release.status === 'unlocked' ? release.content : article.preview }
+        </p>
+        <Paywall id="paywall" events={{ release: onRelease }} />
+        <Pixel type="page-view" pageType="premium" />
+      </AccessContext>
 
-      <Pixel type="page-view" pageType="premium" />
-    </AccessContext>
+      <SignaturePanel release={release} />
+    </AuditContext>
   );
 };
 
