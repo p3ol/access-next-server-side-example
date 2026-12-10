@@ -38,6 +38,11 @@ export class ReleaseError extends Error {
 type Jwk = JsonWebKeyInput['key'] & { kid?: string };
 
 let jwksCache: Jwk[] | null = null;
+let jwksFetchedAt = 0;
+
+// Minimum delay between two JWKS fetches: a forged JWT with a random kid
+// must not trigger one Poool API call per request
+const JWKS_REFRESH_INTERVAL = 60 * 1000;
 
 const fetchJwks = async (): Promise<Jwk[]> => {
   const res = await fetch(
@@ -54,7 +59,8 @@ const fetchJwks = async (): Promise<Jwk[]> => {
 };
 
 // Picks the public key matching the JWT `kid` header. The JWKS is cached
-// and fetched again once when the kid is unknown (key rotation).
+// and fetched again when the kid is unknown (key rotation), at most once
+// per JWKS_REFRESH_INTERVAL.
 const getPublicKey = async (kid?: string): Promise<KeyObject> => {
   if (process.env.POOOL_PUBLIC_KEY) {
     return createPublicKey({
@@ -64,10 +70,16 @@ const getPublicKey = async (kid?: string): Promise<KeyObject> => {
     });
   }
 
+  // Poool always signs with a kid: a token without one is not worth a fetch
+  if (!kid) {
+    throw new ReleaseError('unknown_key');
+  }
+
   const find = (keys: Jwk[]) => keys.find(key => key.kid === kid);
   let jwk = jwksCache && find(jwksCache);
 
-  if (!jwk) {
+  if (!jwk && Date.now() - jwksFetchedAt >= JWKS_REFRESH_INTERVAL) {
+    jwksFetchedAt = Date.now();
     jwksCache = await fetchJwks();
     jwk = find(jwksCache);
   }

@@ -68,7 +68,8 @@ Requirements: Node >= 22.15 and Yarn.
    - **JWKS (recommended)**: create an API token in the dashboard with the
      `api.access` scope (read), then set `POOOL_API_URL` and `POOOL_PAT`.
      Keys are fetched from the Poool API and picked by the `kid` of each
-     signature, so key rotation needs no change here.
+     signature, so key rotation needs no change here. An unknown `kid`
+     fetches the keys again, at most once a minute.
    - **Hardcoded key**: set `POOOL_PUBLIC_KEY` to the app public key (base64
      DER, without PEM header/footer). It takes precedence over the JWKS.
 4. `yarn install && yarn dev`, then open <http://localhost:3000>.
